@@ -32,6 +32,7 @@ import {
   type RemoteDraftDevicePresence,
 } from './composerDraftSyncBridge';
 import { parseRemoteNewMakerDraftKey } from '@/features/cc-agent/newMakerDraftKeys';
+import { clearNewTaskWorkerTeamDraftMemory } from '@/features/cc-agent/workerTeamDraftMemory';
 import { isRemoteMediaUrl } from '../../shared/remoteMediaUrl';
 import type { ComposerDraftClearReason } from '@cindy/device-link';
 
@@ -263,6 +264,11 @@ export function mergeIncomingAttachments(
   const mergedIncoming = incoming.map((item) => {
     const prev = existingById.get(item.id);
     if (!prev || prev.category !== 'image' || item.category !== 'image') return item;
+    const keepLocalInlineImage = !targetDeviceId && !prev.remoteTargetDeviceId && !item.remoteTargetDeviceId
+      && prev.base64 && !prev.url && !item.base64 && !item.url
+      && item.path && prev.path === item.path
+      && prev.ext === item.ext && prev.mimeType === item.mimeType && prev.size === item.size;
+    const merged = keepLocalInlineImage ? { ...item, base64: prev.base64 } : item;
     const sameUnderlying =
       (Boolean(prev.remoteMediaUrl) && prev.remoteMediaUrl === item.remoteMediaUrl) ||
       (Boolean(prev.url) && prev.url === item.url) ||
@@ -281,14 +287,14 @@ export function mergeIncomingAttachments(
       (sameUnderlying || (!prev.remoteMediaUrl && prev.size === item.size))
     ) {
       return {
-        ...item,
+        ...merged,
         annotationStrokes: prev.annotationStrokes,
         ...(prev.annotationSourceUrl ? { annotationSourceUrl: prev.annotationSourceUrl } : {}),
         ...(prev.annotationRegions ? { annotationRegions: prev.annotationRegions } : {}),
         ...(prev.baseAnnotated ? { baseAnnotated: prev.baseAnnotated } : {}),
       };
     }
-    return item;
+    return merged;
   });
   const incomingIds = new Set(incoming.map((item) => item.id));
   const localOnly = existing.filter((item) => {
@@ -842,6 +848,7 @@ export function clearDraft(
   opts?: { reason?: ComposerDraftClearReason },
 ): void {
   const key = draftKey(sessionId);
+  clearNewTaskWorkerTeamDraftMemory(sessionId);
   cancelPendingDraftAttachments(sessionId);
   drafts.delete(key);
   voiceDictatedDraftKeys.delete(key);
@@ -875,6 +882,7 @@ export function clearDraftAndNotify(
   opts?: { reason?: ComposerDraftClearReason },
 ): void {
   const key = draftKey(sessionId);
+  clearNewTaskWorkerTeamDraftMemory(sessionId);
   cancelPendingDraftAttachments(sessionId);
   const set = listeners.get(key);
   if (set && set.size > 0) {
